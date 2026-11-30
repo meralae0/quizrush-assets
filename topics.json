@@ -69,7 +69,7 @@
   },
   {
    "theme": "Guess the Flag",
-   "weight": 1.2
+   "weight": 1.8
   },
   {
    "theme": "Guess the Capital City from its skyline",
@@ -77,15 +77,15 @@
   },
   {
    "theme": "Guess the Animal (close-up / zoom reveal)",
-   "weight": 1.2
+   "weight": 1.44
   },
   {
    "theme": "Guess the Dog Breed",
-   "weight": 1.1
+   "weight": 1.65
   },
   {
    "theme": "Guess the Bird",
-   "weight": 0.8
+   "weight": 0.96
   },
   {
    "theme": "Guess the Food / national dish",
@@ -93,7 +93,7 @@
   },
   {
    "theme": "Guess the Fruit or Vegetable (zoom reveal)",
-   "weight": 0.9
+   "weight": 1.35
   },
   {
    "theme": "Guess the Landmark (puzzle reveal)",
@@ -133,7 +133,7 @@
   },
   {
    "theme": "Guess the Country from its map shape",
-   "weight": 1
+   "weight": 1.2
   },
   {
    "theme": "Guess the Car Type / classic vehicle (no logos)",
@@ -149,7 +149,7 @@
   },
   {
    "theme": "Guess the Tennis / F1 / Olympic venue",
-   "weight": 0.8
+   "weight": 0.56
   },
   {
    "theme": "Guess the City at Night",
@@ -168,6 +168,10 @@
   {
    "date": "2026-11-23",
    "analyse": "GK short YT 567 vues/FB 210 vs Country ~125/~150 -> GK ajouté x1.5, Space/Sport/Dinosaur x1.2"
+  },
+  {
+   "date": "2026-11-30",
+   "note": "Bilan hebdo : Shorts YouTube Flag (2027 vues) et Fruit zoom (1645) en tête, puis Dog (719), Food (377) ; longs : Flag 91, Dog 70. Stade faible. Facebook stable (~200 de portée par post). Poids : Flag/Fruit/Dog x1.5 ; Animal zoom, Bird, Country map x1.2 ; venues sportives x0.7."
   }
  ]
 }
