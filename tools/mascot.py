@@ -111,11 +111,96 @@ def draw(pose='idle', t=0.0, mouth=0.0, blink=False, size=320):
     return im.resize((size, size), Image.LANCZOS)
 
 
+def draw_buzzy(pose='idle', t=0.0, mouth=0.0, blink=False, size=320):
+    S = size * SS; im = Image.new('RGBA', (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    u = S / 320.0
+    def P(x, y): return (x * u, y * u)
+    RED = (255, 59, 107); RED_D = (214, 30, 80); GOLD = (224, 168, 0)
+    press = 0.0
+    if pose == 'joy': press = max(0.0, math.sin(t * 14)) * 18
+    d.ellipse([*P(90, 280), *P(230, 298)], fill=(20, 10, 40, 110))
+    arm = int(14 * u)
+    # bras depuis le socle
+    if pose == 'joy':
+        a = math.sin(t * 18) * 8
+        _line(d, [P(88, 236), P(52, 190 + a), P(46, 150 + a)], arm, YEL)
+        _line(d, [P(232, 236), P(268, 190 - a), P(274, 150 - a)], arm, YEL)
+    elif pose == 'point':
+        _line(d, [P(232, 236), P(270, 196), P(282, 150)], arm, YEL)
+        d.ellipse([*P(270, 134), *P(294, 158)], fill=YEL)
+        _line(d, [P(88, 240), P(60, 272)], arm, YEL)
+    elif pose == 'wave':
+        a = math.sin(t * 10) * 14
+        _line(d, [P(232, 236), P(270 + a, 196), P(280 + a * 1.4, 152)], arm, YEL)
+        _line(d, [P(88, 240), P(60, 272)], arm, YEL)
+    elif pose == 'think':
+        _line(d, [P(88, 240), P(60, 272)], arm, YEL)
+        _line(d, [P(232, 236), P(214, 214), P(190, 206)], arm, YEL)
+    else:
+        _line(d, [P(88, 240), P(58, 272)], arm, YEL)
+        _line(d, [P(232, 240), P(262, 272)], arm, YEL)
+    # socle
+    d.rounded_rectangle([*P(70, 214), *P(250, 284)], radius=int(16 * u), fill=YEL)
+    d.ellipse([*P(74, 200), *P(246, 230)], fill=GOLD)
+    # dôme (s'écrase quand il « buzze »)
+    top = 92 + press
+    d.chord([*P(72, top), *P(248, 2 * 216 - top)], 180, 360, fill=RED)
+    d.rectangle([*P(72, 214), *P(248, 218)], fill=RED)
+    d.ellipse([*P(100, top + 16), *P(140, top + 40)], fill=(255, 150, 175))
+    # yeux et bouche sur le dôme
+    ey = 152 + press * 0.6; ex1, ex2 = 132, 188
+    if pose == 'joy':
+        for ex in (ex1, ex2):
+            d.arc([*P(ex - 14, ey - 10), *P(ex + 14, ey + 14)], 200, 340, fill=NAVY, width=int(7 * u))
+    elif blink:
+        for ex in (ex1, ex2):
+            _line(d, [P(ex - 12, ey), P(ex + 12, ey)], int(6 * u), NAVY)
+    else:
+        lx, ly = (3, -7) if pose == 'think' else ((4, -3) if pose == 'point' else (2, 2))
+        for ex in (ex1, ex2):
+            d.ellipse([*P(ex - 14, ey - 17), *P(ex + 14, ey + 17)], fill=WHITE)
+            d.ellipse([*P(ex - 7 + lx, ey - 7 + ly), *P(ex + 7 + lx, ey + 7 + ly)], fill=NAVY)
+            d.ellipse([*P(ex + lx, ey - 5 + ly), *P(ex + 5 + lx, ey + ly)], fill=WHITE)
+        # sourcils malicieux
+        _line(d, [P(ex1 - 14, ey - 26), P(ex1 + 10, ey - 30)], int(5 * u), NAVY)
+        _line(d, [P(ex2 - 10, ey - 30), P(ex2 + 14, ey - 26)], int(5 * u), NAVY)
+    mx, my = 160, 192 + press * 0.3
+    m = max(0.0, min(1.0, mouth))
+    if pose == 'joy':
+        d.chord([*P(mx - 26, my - 16), *P(mx + 26, my + 22)], 0, 180, fill=NAVY)
+    elif m > 0.08:
+        h = 5 + 20 * m
+        d.ellipse([*P(mx - 17, my - h / 2), *P(mx + 17, my + h / 2)], fill=NAVY)
+        d.ellipse([*P(mx - 9, my + h / 2 - 8), *P(mx + 9, my + h / 2 - 1)], fill=(255, 150, 175))
+    elif pose == 'think':
+        _line(d, [P(mx - 12, my + 2), P(mx + 12, my - 4)], int(6 * u), NAVY)
+    else:
+        d.arc([*P(mx - 22, my - 14), *P(mx + 22, my + 10)], 20, 160, fill=NAVY, width=int(6 * u))
+    if pose == 'think':
+        b = 0.5 + 0.5 * math.sin(t * 6); bx, by = 270, 50 - 6 * b
+        d.ellipse([*P(bx - 32, by - 32), *P(bx + 32, by + 32)], fill=WHITE)
+        d.ellipse([*P(bx - 42, by + 32), *P(bx - 28, by + 46)], fill=WHITE)
+        try:
+            import render_quiz as R; f = R.mont(int(44 * u))
+        except Exception: f = None
+        d.text(P(bx - 12, by - 27), '?', font=f, fill=RED)
+    if pose == 'joy':
+        # éclairs « BZZT »
+        for k in range(4):
+            ang = t * 4 + k * 1.57; cx2, cy2 = 160 + 150 * math.cos(ang), 140 + 110 * math.sin(ang)
+            pts = [P(cx2 - 6, cy2 - 16), P(cx2 + 4, cy2 - 2), P(cx2 - 2, cy2 - 2), P(cx2 + 6, cy2 + 16), P(cx2 - 4, cy2 + 2), P(cx2 + 2, cy2 + 2)]
+            d.polygon(pts, fill=YEL)
+    return im.resize((size, size), Image.LANCZOS)
+
+
+CHARS = {'qbo': draw, 'buzzy': draw_buzzy}
+
+
 if __name__ == '__main__':
     import sys
     sys.path.insert(0, 'tools')
     strip = Image.new('RGBA', (320 * 5, 320), (40, 20, 80, 255))
     for k, p in enumerate(['idle', 'point', 'think', 'joy', 'wave']):
-        im = draw(p, 0.3, 0.6 if p in ('point', 'idle') else 0, False)
+        im = draw_buzzy(p, 0.3, 0.6 if p in ('point', 'idle') else 0, False)
         strip.alpha_composite(im, (320 * k, 0))
     strip.save('/tmp/qbo_poses.png')

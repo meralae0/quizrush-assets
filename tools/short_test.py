@@ -38,39 +38,81 @@ def endcard(path):
     f3 = popb(46); t = 'Drop your score in the comments!'; d.text(((VW - d.textlength(t, font=f3)) / 2, 990), t, font=f3, fill=WHITE)
     im.save(path)
 
-def composite(src, dst, voice, pre, TS, tend, total, FPS=30):
+CHAR = 'qbo'; VOICE = None
+
+
+def place(fr_, sp, cx, by, sx=1.0, sy=1.0, ang=0.0):
+    """Colle le sprite avec écrasement/étirement et rotation ; (cx, by) = centre bas."""
+    from PIL import Image
+    w, h = sp.size
+    if sx != 1.0 or sy != 1.0: sp = sp.resize((max(1, int(w * sx)), max(1, int(h * sy))), Image.BILINEAR)
+    if abs(ang) > 0.5: sp = sp.rotate(ang, resample=Image.BICUBIC, expand=True)
+    fr_.alpha_composite(sp, (int(cx - sp.size[0] / 2), int(by - sp.size[1])))
+
+
+def composite(src, dst, voice, pre, TS, tend, total, FPS=30, a_end=None):
     import subprocess, math
     import mascot as M
     from PIL import Image
+    D = M.CHARS[CHAR]
     n = int(round(total * FPS)); hop = SR // FPS
     rms = np.array([np.sqrt(np.mean(voice[k * hop:(k + 1) * hop] ** 2)) if k * hop < len(voice) else 0 for k in range(n)])
     ref = max(1e-6, np.percentile(rms[rms > 1e-4], 90) if (rms > 1e-4).any() else 1)
     W, H = VW, VH
+    a_end = a_end or pre
+    # positions : grand au centre (intro), petit en coin (quiz)
+    BIG = (540, 1905, 1.75); SMALL = (170, 1760, 1.0)
+    def lerp(p, q, e): return tuple(p[i] + (q[i] - p[i]) * e for i in range(3))
+    def ease(e): return e * e * (3 - 2 * e)
     dec = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', src, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], stdout=subprocess.PIPE)
     enc = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
                             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', dst], stdin=subprocess.PIPE)
-    k = 0
+    k = 0; tr0 = max(0.6, a_end - 0.15)
     while True:
         buf = dec.stdout.read(W * H * 3)
         if len(buf) < W * H * 3: break
         t = k / FPS; fr_ = Image.frombytes('RGB', (W, H), buf).convert('RGBA')
         mouth = min(1.0, rms[min(k, n - 1)] / ref) if k < n else 0
         blink = (t % 2.7) < 0.13
+        sx = sy = 1.0; ang = 0.0; dy = 0
         if t >= tend:
-            te = t - tend; sc = min(1.0, te / 0.25)
-            sz = int(520 * (0.6 + 0.4 * sc)); sp = M.draw('wave', te, 0, blink, sz)
-            fr_.alpha_composite(sp, (W // 2 - sz // 2, 360 - sz // 2 + int(math.sin(te * 4) * 6)))
+            te = t - tend; e = min(1.0, te / 0.3)
+            sz = 560; sc = 0.5 + 0.5 * ease(e) + 0.06 * math.sin(te * 9) * (1 - e)
+            sp = D('wave', te, 0, blink, sz)
+            place(fr_, sp, 540, 640 + int(math.sin(te * 4) * 8), sc, sc, math.sin(te * 3) * 4)
         else:
-            yo = int(math.sin(t * 4) * 4)
-            if t < 0.45:
-                e = t / 0.45; yo += int((1 - e) ** 2 * 320 - math.sin(e * math.pi) * 30); pose = 'point'
-            elif t < pre: pose = 'point'
-            elif t < pre + TS: pose = 'think'; mouth = 0
-            elif t < pre + TS + 1.4:
-                pose = 'joy'; yo -= int(abs(math.sin((t - pre - TS) * 6)) * 45); mouth = 0
-            else: pose = 'idle'
-            sp = M.draw(pose, t, mouth, blink and pose != 'joy', 320)
-            fr_.alpha_composite(sp, (10, 1420 + yo))
+            if t < tr0:
+                cx, by, sc = BIG
+                if t < 0.5:  # tombe du haut et s'écrase à l'atterrissage
+                    e = t / 0.5; dy = -int((1 - e) ** 2 * 1300)
+                elif t < 0.8:
+                    e = (t - 0.5) / 0.3; sq = math.sin(e * math.pi) * 0.22; sx, sy = 1 + sq, 1 - sq
+                ph = int(t / 1.3) % 2
+                pose = 'point' if ph == 0 else 'idle'
+                ang = math.sin(t * 2.6) * 6 * min(1.0, mouth * 2 + 0.3)
+                sy *= 1 + 0.05 * mouth; sx *= 1 - 0.03 * mouth
+            elif t < pre:
+                e = ease(min(1.0, (t - tr0) / max(0.2, pre - tr0)))
+                cx, by, sc = lerp(BIG, SMALL, e); pose = 'idle'; ang = 360 * e; dy = -int(math.sin(e * math.pi) * 260)
+            elif t < pre + TS:
+                cx, by, sc = SMALL; pose = 'think'; mouth = 0; tt = t - pre
+                tick = tt % 1.0; sq = max(0.0, 1 - tick / 0.18) * 0.12; sx, sy = 1 + sq, 1 - sq
+                if CHAR == 'buzzy': ang = math.sin(t * 30) * 3 * (0.4 + tt / TS)
+                else: ang = math.sin(t * 3) * 8
+            elif t < pre + TS + 1.5:
+                tt = t - pre - TS; cx, by, sc = SMALL; pose = 'joy'; mouth = 0
+                j = abs(math.sin(tt * 4.2)) * 150 * (1 - tt / 1.5); dy = -int(j)
+                ang = 360 * min(1.0, tt / 0.7) if tt < 0.7 else 0
+                if j < 12: sx, sy = 1.15, 0.86
+            else:
+                cx, by, sc = SMALL; tt = t - pre - TS - 1.5
+                pose = 'point' if int(tt / 1.6) % 2 == 0 else 'idle'
+                ang = math.sin(t * 2.6) * 7 * min(1.0, mouth * 2 + 0.3)
+                sy *= 1 + 0.05 * mouth
+            dy += int(math.sin(t * 4) * 5)
+            size = int(320 * sc)
+            sp = D(pose, t, mouth, blink and pose != 'joy', size)
+            place(fr_, sp, cx, by + dy, sx, sy, ang)
         enc.stdin.write(fr_.convert('RGB').tobytes()); k += 1
     enc.stdin.close(); enc.wait(); dec.wait()
 
@@ -83,6 +125,10 @@ def main(ep, i, hook, out):
     tick = load_wav(f'{sfx}/tick.wav')[0]; ding = load_wav(f'{sfx}/ding.wav')[0]
     TS = 5; BAR = (60, V_BAR_Y, VW - 60, 22); TXT = (f'{V_CIRCLE[0]}-tw/2', f'{V_CIRCLE[1]}-th/2', 70)
     q = qs[i]; qv, av = clips[1 + 2 * i], clips[2 + 2 * i]
+    if VOICE:
+        vw, cut = VOICE; v = load_wav(vw)[0]; c1, c2 = cut
+        qv = v[:int(c1 * SR)]; av = v[int(c2 * SR):]
+        qv = qv[:len(qv) - (len(qv) % 1)]
     pre = fr(len(qv) / SR + 0.3); ta = fr(max(2.5, len(av) / SR + 0.6))
     ps = []
     for j in range(TS + 1):
@@ -104,7 +150,7 @@ def main(ep, i, hook, out):
     mix = voice + fx * 0.5 + mus * 0.8 * (1 - 0.6 * np.clip(env * 4, 0, 1)); mix = mix[:int(t * SR)]
     mix = mix / max(1e-6, np.abs(mix).max()) * 0.9
     if MASCOT:
-        composite(f'{bt}/v{i}.mp4', f'{bt}/vm{i}.mp4', voice, pre, TS, pre + TS + ta, t)
+        composite(f'{bt}/v{i}.mp4', f'{bt}/vm{i}.mp4', voice, pre, TS, pre + TS + ta, t, a_end=0.1 + len(qv) / SR)
         os.replace(f'{bt}/vm{i}.mp4', f'{bt}/v{i}.mp4')
     raw = f'{bt}/m{i}.wav'
     with wave.open(raw, 'w') as w:
@@ -115,4 +161,8 @@ def main(ep, i, hook, out):
 
 if __name__ == '__main__':
     if '--mascot' in sys.argv: MASCOT = True; sys.argv.remove('--mascot')
+    for f in list(sys.argv):
+        if f.startswith('--char='): CHAR = f[7:]; sys.argv.remove(f)
+        if f.startswith('--voice='):
+            pth, c1, c2 = f[8:].split(','); VOICE = (pth, (float(c1), float(c2))); sys.argv.remove(f)
     main(sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4])
