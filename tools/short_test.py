@@ -10,6 +10,8 @@ from PIL import ImageDraw
 
 LVL = {'EASY': 'EASY', 'MEDIUM': 'MEDIUM', 'HARD': 'HARD', 'GENIUS': 'GENIUS'}
 
+MASCOT = False
+
 def card(q, photo, state, hook, tiles=None):
     im = card_916(q, 1, 1, photo, state, hook, tiles); d = ImageDraw.Draw(im)
     # badge niveau à la place de « 1/1 »
@@ -22,8 +24,10 @@ def card(q, photo, state, hook, tiles=None):
     t = 'COMMENT YOUR ANSWER! 👇' if state == 'q' else 'DID YOU GET IT? 👇'
     t = t.replace(' 👇', '')
     y = V_BAR_Y + 60
-    d.rounded_rectangle([60, y, VW - 60, y + 96], 30, fill=YEL)
-    d.text(((VW - d.textlength(t, font=f)) / 2, y + 22), t, font=f, fill=NAVY)
+    x0 = 330 if MASCOT else 60
+    if MASCOT: f = mont(40)
+    d.rounded_rectangle([x0, y, VW - 60, y + 96], 30, fill=YEL)
+    d.text(((x0 + VW - 60 - d.textlength(t, font=f)) / 2, y + (25 if MASCOT else 22)), t, font=f, fill=NAVY)
     return im
 
 def endcard(path):
@@ -33,6 +37,42 @@ def endcard(path):
     f2 = popb(54); t = 'Follow Quiz Rush Show'; d.text(((VW - d.textlength(t, font=f2)) / 2, 900), t, font=f2, fill=PINK)
     f3 = popb(46); t = 'Drop your score in the comments!'; d.text(((VW - d.textlength(t, font=f3)) / 2, 990), t, font=f3, fill=WHITE)
     im.save(path)
+
+def composite(src, dst, voice, pre, TS, tend, total, FPS=30):
+    import subprocess, math
+    import mascot as M
+    from PIL import Image
+    n = int(round(total * FPS)); hop = SR // FPS
+    rms = np.array([np.sqrt(np.mean(voice[k * hop:(k + 1) * hop] ** 2)) if k * hop < len(voice) else 0 for k in range(n)])
+    ref = max(1e-6, np.percentile(rms[rms > 1e-4], 90) if (rms > 1e-4).any() else 1)
+    W, H = VW, VH
+    dec = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', src, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], stdout=subprocess.PIPE)
+    enc = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
+                            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', dst], stdin=subprocess.PIPE)
+    k = 0
+    while True:
+        buf = dec.stdout.read(W * H * 3)
+        if len(buf) < W * H * 3: break
+        t = k / FPS; fr_ = Image.frombytes('RGB', (W, H), buf).convert('RGBA')
+        mouth = min(1.0, rms[min(k, n - 1)] / ref) if k < n else 0
+        blink = (t % 2.7) < 0.13
+        if t >= tend:
+            te = t - tend; sc = min(1.0, te / 0.25)
+            sz = int(520 * (0.6 + 0.4 * sc)); sp = M.draw('wave', te, 0, blink, sz)
+            fr_.alpha_composite(sp, (W // 2 - sz // 2, 360 - sz // 2 + int(math.sin(te * 4) * 6)))
+        else:
+            yo = int(math.sin(t * 4) * 4)
+            if t < 0.45:
+                e = t / 0.45; yo += int((1 - e) ** 2 * 320 - math.sin(e * math.pi) * 30); pose = 'point'
+            elif t < pre: pose = 'point'
+            elif t < pre + TS: pose = 'think'; mouth = 0
+            elif t < pre + TS + 1.4:
+                pose = 'joy'; yo -= int(abs(math.sin((t - pre - TS) * 6)) * 45); mouth = 0
+            else: pose = 'idle'
+            sp = M.draw(pose, t, mouth, blink and pose != 'joy', 320)
+            fr_.alpha_composite(sp, (10, 1420 + yo))
+        enc.stdin.write(fr_.convert('RGB').tobytes()); k += 1
+    enc.stdin.close(); enc.wait(); dec.wait()
 
 def main(ep, i, hook, out):
     ep = f'episodes/{ep}'
@@ -63,6 +103,9 @@ def main(ep, i, hook, out):
     env = np.convolve((np.abs(voice) > 0.01).astype(np.float32), np.ones(int(0.25 * SR)) / int(0.25 * SR), 'same')
     mix = voice + fx * 0.5 + mus * 0.8 * (1 - 0.6 * np.clip(env * 4, 0, 1)); mix = mix[:int(t * SR)]
     mix = mix / max(1e-6, np.abs(mix).max()) * 0.9
+    if MASCOT:
+        composite(f'{bt}/v{i}.mp4', f'{bt}/vm{i}.mp4', voice, pre, TS, pre + TS + ta, t)
+        os.replace(f'{bt}/vm{i}.mp4', f'{bt}/v{i}.mp4')
     raw = f'{bt}/m{i}.wav'
     with wave.open(raw, 'w') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((mix * 32000).astype(np.int16).tobytes())
@@ -71,4 +114,5 @@ def main(ep, i, hook, out):
     print(out, round(t, 1))
 
 if __name__ == '__main__':
+    if '--mascot' in sys.argv: MASCOT = True; sys.argv.remove('--mascot')
     main(sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4])
